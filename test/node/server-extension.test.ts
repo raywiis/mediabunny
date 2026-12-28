@@ -609,6 +609,7 @@ describe('Video', async () => {
 		{ codec: 'hevc', name: 'HEVC', low: 10, high: 45 },
 		{ codec: 'vp9', name: 'VP9', low: 40, high: 220 },
 		{ codec: 'av1', name: 'AV1', low: 40, high: 220 },
+		{ codec: 'mjpeg', name: 'MJPEG', low: 0, high: 100 },
 	] as const;
 
 	for (const { codec, name, low, high } of QUANTIZER_TEST_CODECS) {
@@ -961,6 +962,7 @@ describe('Video', async () => {
 			height,
 			bitrateMode: 'quantizer',
 		} satisfies VideoEncoderConfig;
+		expect(NodeAvVideoEncoder.supports(codec, encoder.config)).toBe(true);
 
 		const packets: EncodedPacket[] = [];
 		const decoderConfigs: VideoDecoderConfig[] = [];
@@ -1116,6 +1118,41 @@ describe('Video', async () => {
 		await conversionRoundtrip('prores');
 	});
 
+	test('MJPEG conversion roundtrip', { timeout: 20_000 }, async () => {
+		await conversionRoundtrip('mjpeg');
+	});
+
+	test('MJPEG encoding from RGB pixels', async () => {
+		const output = new Output({
+			format: new Mp4OutputFormat(),
+			target: new BufferTarget(),
+		});
+		const packets: EncodedPacket[] = [];
+		const source = new VideoSampleSource({
+			codec: 'mjpeg',
+			quality: new Quality({ bitrate: 1e6 }),
+			hardwareAcceleration: 'prefer-software',
+			onEncodedPacket: packet => packets.push(packet),
+		});
+		output.addVideoTrack(source);
+		await output.start();
+
+		// RGB input takes a different color conversion path from the full-range YUV fixture.
+		using sample = new VideoSample(new Uint8Array(16 * 16 * 4), {
+			format: 'RGBX',
+			codedWidth: 16,
+			codedHeight: 16,
+			timestamp: 0,
+			duration: 1 / 30,
+		});
+		await source.add(sample);
+		await output.finalize();
+
+		expect(packets).toHaveLength(1);
+		expect(packets[0]!.type).toBe('key');
+		expect(Array.from(packets[0]!.data.subarray(0, 2))).toEqual([0xff, 0xd8]);
+	});
+
 	const conversionRoundtrip = async (codec: VideoCodec, duration?: number) => {
 		using input = new Input({
 			source: new FilePathSource('./test/public/video.mp4'),
@@ -1149,7 +1186,8 @@ describe('Video', async () => {
 			video: {
 				codec,
 				forceTranscode: true,
-			}, audio: {
+			},
+			audio: {
 				discard: true,
 			},
 			trim: {
