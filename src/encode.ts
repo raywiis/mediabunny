@@ -1115,6 +1115,10 @@ export const canEncodeVideo = async (
 	}
 	validateVideoEncodingAdditionalOptions(codec, restOptions);
 
+	if (codec === 'mjpeg' && restOptions.alpha === 'keep') {
+		return false;
+	}
+
 	const resolvedQuality = resolveQuality(quality, bitrate) ?? new Quality('medium');
 
 	let candidates: VideoEncoderConfigCandidate[];
